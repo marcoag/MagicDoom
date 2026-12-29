@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+# MagicDoom - game-only firmware for the CH582 LED badge.
+#
+#   make            build/magicdoom.bin       badge image (flash with: make flash)
+#   make DEMO=1     build/magicdoom-demo.bin  badge image that plays itself for ever
+#                                         (flash with: make DEMO=1 flash)
+#
+# In the normal image the demo also starts by itself after 8 idle seconds on
+# the title screen; any button takes over.
+
+BM = third_party/badgemagic
+WCH = third_party/wch
+BUILD = build
+TARGET = magicdoom
+
+# Compiler: PREFIX=... to override. Defaults to a MounRiver toolchain unpacked
+# next to this repository, else whatever riscv-none-embed-gcc is on PATH.
+MRS_BIN = $(abspath ../MRS_Toolchain_Linux_x64_V1.92/RISC-V_Embedded_GCC/bin)
+ifneq ($(wildcard $(MRS_BIN)/riscv-none-embed-gcc),)
+PREFIX ?= $(MRS_BIN)/riscv-none-embed-
+else
+PREFIX ?= riscv-none-embed-
+endif
+CC = $(PREFIX)gcc
+CP = $(PREFIX)objcopy
+SZ = $(PREFIX)size
+
+GAME_SRC = src/game.c $(BM)/font3x5.c $(BM)/font.c
+GAME_HDR = src/game.h src/levels.h src/sprites.h
+
+C_SOURCES = src/main.c $(GAME_SRC) \
+	$(BM)/leddrv.c \
+	$(BM)/power.c \
+	$(WCH)/StdPeriphDriver/CH58x_gpio.c \
+	$(WCH)/StdPeriphDriver/CH58x_pwr.c \
+	$(WCH)/StdPeriphDriver/CH58x_sys.c \
+	$(WCH)/StdPeriphDriver/CH58x_clk.c \
+	$(WCH)/StdPeriphDriver/CH58x_timer0.c \
+	$(WCH)/StdPeriphDriver/CH58x_adc.c \
+	$(WCH)/StdPeriphDriver/CH58x_flash.c \
+	$(WCH)/RVMSIS/core_riscv.c
+ASM_SOURCES = $(WCH)/Startup/startup_CH583.S
+
+MCU = -march=rv32imac -mabi=ilp32 -msmall-data-limit=8
+INC = -Isrc -I$(BM) -I$(WCH)/StdPeriphDriver/inc -I$(WCH)/RVMSIS
+CFLAGS = $(MCU) $(INC) -O2 -Wall -fdata-sections -ffunction-sections \
+	-Werror=implicit-function-declaration -DHW_KEY_COUNT=2 -DCLK_OSC32K=2 -MMD -MP
+ifeq ($(SWAP_BUTTONS), 1)
+CFLAGS += -DMAGICDOOM_SWAP_BUTTONS
+OBJTAG := $(OBJTAG)-swap
+endif
+ifeq ($(DEMO), 1)
+CFLAGS += -DMAGICDOOM_DEMO
+TARGET = magicdoom-demo
+OBJTAG := $(OBJTAG)-demo
+endif
+OBJDIR = $(BUILD)/fw$(OBJTAG)
+LDFLAGS = $(MCU) -mno-save-restore -fsigned-char -ffunction-sections -fdata-sections \
+	-T Link.ld -nostartfiles -Xlinker --gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map \
+	--specs=nano.specs -lc -lm -lnosys $(WCH)/StdPeriphDriver/libISP583.a
+
+OBJECTS = $(addprefix $(OBJDIR)/, $(notdir $(C_SOURCES:.c=.o) $(ASM_SOURCES:.S=.o)))
+vpath %.c $(sort $(dir $(C_SOURCES)))
+vpath %.S $(sort $(dir $(ASM_SOURCES)))
+
+all: $(BUILD)/$(TARGET).bin
+
+$(OBJDIR)/%.o: %.c Makefile
+	@mkdir -p $(dir $@)
+	$(CC) -c $(CFLAGS) $< -o $@
+
+$(OBJDIR)/%.o: %.S Makefile
+	@mkdir -p $(dir $@)
+	$(CC) -x assembler-with-cpp -c $(CFLAGS) $< -o $@
+
+$(BUILD)/$(TARGET).elf: $(OBJECTS) Link.ld
+	$(CC) $(OBJECTS) $(LDFLAGS) -o $@
+	$(SZ) $@
+
+$(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
+	$(CP) -O binary -S $< $@
+
+flash: $(BUILD)/$(TARGET).bin
+	wchisp flash $<
+
+.PHONY: all flash
+-include $(OBJECTS:%.o=%.d)
