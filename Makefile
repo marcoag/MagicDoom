@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-# MagicDoom - game-only firmware for the CH582 LED badge.
+# MagicDoom - game-only firmware for the CH582 LED badge, plus a desktop simulator.
 #
 #   make            build/magicdoom.bin       badge image (flash with: make flash)
 #   make DEMO=1     build/magicdoom-demo.bin  badge image that plays itself for ever
 #                                         (flash with: make DEMO=1 flash)
+#   make run        build and start the desktop simulator (needs SDL2)
+#   make demo       the same, with the game playing itself
+#   make sim        only build the simulator, build/magicdoom-sim
+#   make test       map checks, rule checks, a demo run and random input
 #
 # In the normal image the demo also starts by itself after 8 idle seconds on
 # the title screen; any button takes over.
@@ -85,3 +89,33 @@ flash: $(BUILD)/$(TARGET).bin
 
 .PHONY: all flash
 -include $(OBJECTS:%.o=%.d)
+
+# ---- desktop simulator and checks ----
+
+HOSTCC ?= gcc
+HOSTFLAGS = -O2 -g -Wall -Wextra -Isrc
+
+sim: $(BUILD)/magicdoom-sim
+
+run: $(BUILD)/magicdoom-sim
+	$(BUILD)/magicdoom-sim
+
+demo: $(BUILD)/magicdoom-sim
+	$(BUILD)/magicdoom-sim demo
+
+$(BUILD)/magicdoom-sim: sim/sim_sdl.c $(GAME_SRC) $(GAME_HDR)
+	@mkdir -p $(BUILD)
+	$(HOSTCC) $(HOSTFLAGS) -o $@ sim/sim_sdl.c $(GAME_SRC) $$(sdl2-config --cflags --libs) -lm
+
+$(BUILD)/sim_test: sim/sim_test.c $(GAME_SRC) $(GAME_HDR)
+	@mkdir -p $(BUILD)
+	$(HOSTCC) $(HOSTFLAGS) -DMAGICDOOM_TEST -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+		-o $@ sim/sim_test.c $(GAME_SRC) -lm
+
+test: $(BUILD)/sim_test
+	$(BUILD)/sim_test levels
+	$(BUILD)/sim_test rules
+	$(BUILD)/sim_test demo 18000
+	$(BUILD)/sim_test fuzz 2000000 | head -1
+
+.PHONY: sim run demo test
