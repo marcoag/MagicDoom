@@ -37,4 +37,12 @@ int md_request(void); /* returns and clears a pending MD_REQ_* */
  */
 void md_demo_loop(int on);
 
+/*
+ * Tells the game about the battery so the title screen can show it.
+ * charging: the charger is filling the battery (USB cable connected).
+ * percent: charge 0..100, or -1 if unknown. While charging, the badge
+ * does not power itself off for being idle.
+ */
+void md_set_power(int charging, int percent);
+
 #endif

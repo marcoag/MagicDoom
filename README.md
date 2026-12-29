@@ -24,21 +24,49 @@ and the project is not affiliated with id Software or its owners.
 
 | Action | Buttons |
 |---|---|
-| Start (title screen) | Tap either button |
+| Open the menu (title screen) | Tap either button |
+| Menu: next entry | Tap the left button |
+| Menu: choose the entry | Tap the right button |
 | Turn | Hold one button |
 | Walk forward | Hold both |
 | Fire | Tap either button |
 | Fire while walking | Briefly let go of one button and press it again |
 | Continue after dying or clearing a level | Tap either button |
+| Open the menu during a game | Hold one button for 3 seconds |
 
 Doors open when you walk up to them. The striped door is locked and needs the
 key. Walking into the blinking wall ends the level. The left edge of the
 display is your health, the right edge your ammo.
 
-On the title screen: hold the left button for 3 seconds to power off, hold the
-right button for 3 seconds for USB flashing mode. Leave it alone for 8 seconds
-and the demo starts; any button takes over again. The badge powers off after
-5 idle minutes and KEY1 wakes it.
+### Menu
+
+The dots along the bottom show how many entries there are and which one you
+are on.
+
+| Entry | What it does |
+|---|---|
+| PLAY | Starts a new game |
+| RESUME | Goes back to the paused game (only in a game) |
+| QUIT | Leaves the game for the title screen (only in a game) |
+| DEMO | The game plays itself over and over, and the badge stays on, until a button is pressed |
+| BATTERY | Shows the charge in percent |
+| USB FLASH | Hold the right button for a second for USB flashing mode |
+| POWER OFF | Switches the badge off; KEY1 wakes it |
+
+The title screen also keeps its shortcuts: hold the left button for 3 seconds
+to power off, hold the right button for 3 seconds for USB flashing mode. Leave
+the title alone for 8 seconds and the demo starts. The badge powers off after
+5 minutes without a button press, including during that demo; a demo chosen
+from the menu keeps running.
+
+### Charging
+
+Connecting the USB cable brings up the battery screen, where the cells fill up
+over and over while the badge charges. It stays on that screen, without
+powering off, until charging ends or you press a button. A game in progress is
+not interrupted; use BATTERY in the menu there. Plugging in the cable also
+wakes a badge that is switched off. The title screen shows a small battery in
+its top right corner.
 
 ## Play it on the desktop
 
@@ -79,6 +107,16 @@ with the battery disconnected; the Badge Magic README has the details), then:
 wchisp config reset
 make flash        # or: make DEMO=1 flash
 ```
+
+The default build is for the 2-key USB-C badge with alternate wiring: LED pin T
+on PB6 and KEY1 connecting to GND. For the standard second-gen wiring use:
+
+```sh
+make LED_T_PB6=0 KEY1_ACTIVE_LOW=0 flash
+```
+
+If columns 39 and 40 stay dark, `LED_T_PB6` is wrong for your badge. If one
+button does nothing, `KEY1_ACTIVE_LOW` is.
 
 If left and right feel swapped on your badge, build with `SWAP_BUTTONS=1`.
 

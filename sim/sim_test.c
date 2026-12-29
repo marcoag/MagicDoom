@@ -228,6 +228,86 @@ static int check_rules(void)
 	md_dbg_place(2, 205, 105, 0);
 	hold(B, 40);
 	expect("last exit wins", md_dbg_get(G_STATE), 5);
+
+	/* battery on the title screen */
+	md_init(1);
+	hold(0, 1);
+	expect("no battery shown while the charge is unknown", md_px[MD_W - 2][0], 0);
+	md_set_power(0, 50);
+	hold(0, 1);
+	expect("half charge lights two of four cells", (md_px[MD_W - 2][4] == 3) + (md_px[MD_W - 2][3] == 3) +
+		(md_px[MD_W - 2][2] == 3) + (md_px[MD_W - 2][1] == 3), 2);
+	md_set_power(1, 50);
+	hold(0, 1);
+	expect("connecting the cable shows the charging screen", md_dbg_get(G_STATE), 7);
+	int seen = 0;
+	for (int i = 0; i < 40; i++) {
+		hold(0, 1);
+		seen |= 1 << ((md_px[6][5] == 3) + (md_px[10][5] == 3) + (md_px[14][5] == 3) + (md_px[18][5] == 3));
+	}
+	expect("charging animates through empty to full", seen, 31);
+	hold(0, 20 * MD_TICK_HZ);
+	expect("it stays up while charging", md_dbg_get(G_STATE), 7);
+	md_set_power(0, 50);
+	hold(0, 9 * MD_TICK_HZ);
+	expect("and goes back to the title afterwards", md_dbg_get(G_STATE), 0);
+
+	/* menu: left is next, right chooses */
+	md_init(1);
+	hold(MD_BTN_L, 2); hold(0, 2);
+	expect("a tap on the title opens the menu", md_dbg_get(G_STATE), 6);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	expect("PLAY starts level 1", md_dbg_get(G_STATE), 1);
+	hold(0, 3 * MD_TICK_HZ);
+	hold(MD_BTN_L, 3 * MD_TICK_HZ + 2); hold(0, 2);
+	expect("holding one button in a game opens the menu", md_dbg_get(G_STATE), 6);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	expect("RESUME goes back to the game", md_dbg_get(G_STATE), 2);
+	hold(MD_BTN_R, 3 * MD_TICK_HZ + 2); hold(0, 2);
+	hold(MD_BTN_L, 2); hold(0, 2);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	expect("QUIT leaves the game for the title", md_dbg_get(G_STATE), 0);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	hold(MD_BTN_L, 2); hold(0, 2);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	expect("DEMO starts the demo", md_dbg_get(11), 1);
+	(void)md_request();
+	hold(0, 15 * 60 * MD_TICK_HZ);
+	expect("a demo chosen from the menu never powers off", md_request(), MD_REQ_NONE);
+	expect("...and is still playing", md_dbg_get(11), 1);
+	hold(MD_BTN_L, 2); hold(0, 2);
+	expect("a button ends the demo", md_dbg_get(G_STATE), 0);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	for (int i = 0; i < 3; i++) { hold(MD_BTN_L, 2); hold(0, 2); }
+	(void)md_request();
+	hold(MD_BTN_R, 2); hold(0, 2);
+	expect("a tap on USB FLASH is not enough", md_request(), MD_REQ_NONE);
+	hold(MD_BTN_R, MD_TICK_HZ + 1);
+	expect("holding right on USB FLASH asks for flashing mode", md_request(), MD_REQ_FLASH);
+	hold(0, 2);
+	hold(MD_BTN_L, 2); hold(0, 2);
+	hold(MD_BTN_R, 2); hold(0, 2);
+	expect("POWER OFF asks to switch off", md_request(), MD_REQ_POWEROFF);
+	md_init(1);
+	hold(MD_BTN_L, 2); hold(0, 2);
+	hold(0, 9 * MD_TICK_HZ);
+	expect("an untouched menu goes back to the title", md_dbg_get(G_STATE), 0);
+
+	/* idle power-off waits while the charger is on */
+	md_init(1);
+	md_set_power(1, 50);
+	(void)md_request();
+	hold(0, 301 * MD_TICK_HZ);
+	expect("no idle power-off while charging", md_request(), MD_REQ_NONE);
+	md_set_power(0, 50);
+	hold(0, 301 * MD_TICK_HZ);
+	expect("idle power-off once the charger is off", md_request(), MD_REQ_POWEROFF);
+	md_init(1);
+	(void)md_request();
+	hold(0, 9 * MD_TICK_HZ);
+	expect("the title starts the demo by itself", md_dbg_get(11), 1);
+	hold(0, 300 * MD_TICK_HZ);
+	expect("that demo still powers off after 5 idle minutes", md_request(), MD_REQ_POWEROFF);
 	return fails;
 }
 

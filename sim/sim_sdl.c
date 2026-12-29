@@ -44,6 +44,12 @@ int main(int argc, char **argv)
 		if (k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_Z]) b |= MD_BTN_L;
 		if (k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_X]) b |= MD_BTN_R;
 
+		/* C held: charging. 1..5: battery at 0, 25, 50, 75, 100 percent */
+		static int pct = -1;
+		for (int i = 0; i < 5; i++)
+			if (k[SDL_SCANCODE_1 + i]) pct = i * 25;
+		md_set_power(k[SDL_SCANCODE_C], pct);
+
 		uint32_t now = SDL_GetTicks();
 		if ((int32_t)(now - next) >= 0) {
 			next += 1000 / MD_TICK_HZ;

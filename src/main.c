@@ -71,6 +71,18 @@ static uint8_t read_buttons(void)
 	return b;
 }
 
+/*
+ * Battery voltage in percent, from the divider on PA5 (182k/100k, 2.1 V
+ * full scale, 12 bit): 3.3 V is shown as empty and 4.2 V as full.
+ */
+static int battery_percent(void)
+{
+	int mv = batt_raw() * 5922 / 4096;
+	int pct = (mv - 3300) / 9;
+
+	return pct < 0 ? 0 : pct > 100 ? 100 : pct;
+}
+
 static void display_off(void)
 {
 	PFIC_DisableIRQ(TMR0_IRQn);
@@ -81,7 +93,7 @@ int main(void)
 {
 	SetSysClock(CLK_SOURCE_PLL_60MHz);
 
-	GPIOA_ModeCfg(KEY1_PIN, GPIO_ModeIN_PD);
+	GPIOA_ModeCfg(KEY1_PIN, KEY1_PULL_MODE);
 	GPIOB_ModeCfg(KEY2_PIN, GPIO_ModeIN_PU);
 
 	led_init();
@@ -89,17 +101,24 @@ int main(void)
 	TMR0_ITCfg(ENABLE, TMR0_3_IT_CYC_END);
 	PFIC_EnableIRQ(TMR0_IRQn);
 
+	power_init();
 	md_init(1);
+	md_set_power(charging_status(), battery_percent());
 #ifdef MAGICDOOM_DEMO
 	md_demo_loop(1);
 #endif
 
 	uint32_t next = scan_ticks;
+	int power_poll = 0;
 	while (1) {
 		while ((int32_t)(scan_ticks - next) < 0)
 			;
 		next += SCAN_HZ / MD_TICK_HZ;
 
+		if (++power_poll >= 2 * MD_TICK_HZ) { /* every two seconds */
+			power_poll = 0;
+			md_set_power(charging_status(), battery_percent());
+		}
 		md_tick(read_buttons());
 		show();
 

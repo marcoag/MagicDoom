@@ -94,11 +94,13 @@ static uint32_t rnd(void)
 #define IDLE_OFF_TICKS (300 * MD_TICK_HZ)
 #define DEMO_AFTER_TICKS (8 * MD_TICK_HZ) /* idle time on the title before the demo starts */
 #define HOLD_TICKS (3 * MD_TICK_HZ)
+#define MENU_HOLD_TICKS MD_TICK_HZ       /* hold to confirm USB flashing in the menu */
+#define MENU_IDLE_TICKS (8 * MD_TICK_HZ) /* an untouched menu goes back to the title */
 
 /* ---------- state ---------- */
 
 enum { T_FLOOR, T_WALL, T_WALL2, T_DOOR, T_LOCK, T_EXIT };
-enum { GS_TITLE, GS_INTRO, GS_PLAY, GS_DEAD, GS_DONE, GS_WIN };
+enum { GS_TITLE, GS_INTRO, GS_PLAY, GS_DEAD, GS_DONE, GS_WIN, GS_MENU, GS_BATT };
 enum { M_GRUB, M_WISP, M_HULK };
 enum { MS_SLEEP, MS_CHASE, MS_PAIN, MS_DYING, MS_DEAD };
 enum { I_HEALTH, I_AMMO, I_KEY, I_GUN };
@@ -174,6 +176,7 @@ static struct {
 	uint8_t out;
 } bot;
 static int title_idle, swallow, tap_held;
+static uint8_t tap_btn; /* buttons that took part in the press being timed */
 static uint8_t bdist[MAP_MAX_H][MAP_MAX_W];
 
 /* ---------- drawing helpers ---------- */
@@ -819,6 +822,15 @@ static uint8_t bot_play(void)
 	return diff < 0 ? MD_BTN_L : MD_BTN_R;
 }
 
+static void demo_start(void)
+{
+	bot.seq = bot.walking = bot.stuck = 0;
+	bot.last_tx = bot.last_ty = -1;
+	bot.out = 0;
+	bot.on = 1;
+	new_game();
+}
+
 static void demo_end(void)
 {
 	bot.on = 0;
@@ -1124,6 +1136,60 @@ static void num2(char *dst, int v)
 	dst[1] = (char)('0' + v % 10);
 }
 
+static int pw_charging, pw_percent = -1, pw_plugged;
+
+void md_set_power(int charging, int percent)
+{
+	charging = charging != 0;
+	if (charging && !pw_charging) pw_plugged = 1; /* the cable was just connected */
+	pw_charging = charging;
+	pw_percent = percent > 100 ? 100 : percent;
+}
+
+/* ---------- menu ---------- */
+
+enum { MI_RESUME, MI_QUIT, MI_PLAY, MI_DEMO, MI_BATT, MI_FLASH, MI_OFF };
+static const char *const mi_label[] = { "RESUME", "QUIT", "PLAY", "DEMO", "BATTERY", "USB FLASH", "POWER OFF" };
+static const uint8_t menu_main[] = { MI_PLAY, MI_DEMO, MI_BATT, MI_FLASH, MI_OFF };
+static const uint8_t menu_pause[] = { MI_RESUME, MI_QUIT, MI_DEMO, MI_BATT, MI_FLASH, MI_OFF };
+
+/* menu_resume is the state a paused game goes back to, or -1 without one */
+static int menu_sel, menu_resume = -1, menu_idle, menu_hold, menu_hint, pause_hold, batt_ticks;
+/* set by DEMO in the menu: the demo was asked for, so it repeats and the
+ * badge stays on until somebody presses a button */
+static int demo_keep;
+
+static void menu_open(int resume)
+{
+	menu_resume = resume;
+	menu_sel = menu_idle = menu_hold = menu_hint = 0;
+	gstate = GS_MENU;
+}
+
+static void batt_open(void)
+{
+	batt_ticks = 0;
+	gstate = GS_BATT;
+}
+
+/* small battery in the top right corner: four cells under a one-LED cap */
+static void render_battery(void)
+{
+	int cells;
+
+	if (!pw_charging && pw_percent < 0) return;
+	if (pw_charging)
+		cells = (int)(tick_no / 8) % 5; /* fills up over and over */
+	else
+		cells = (pw_percent + 12) / 25;
+	put(MD_W - 2, 0, 1);
+	for (int r = 0; r < 4; r++)
+		for (int x = MD_W - 3; x < MD_W; x++) put(x, 4 - r, r < cells ? 3 : 1);
+	/* nearly empty and not charging: the last cell blinks */
+	if (!pw_charging && cells == 0 && (tick_no / 15) % 2)
+		for (int x = MD_W - 3; x < MD_W; x++) put(x, 4, 3);
+}
+
 static void render_title(void)
 {
 	if ((tick_no & 1) == 0) {
@@ -1148,10 +1214,59 @@ static void render_title(void)
 		for (int dy = -1; dy <= 1; dy++) text3("MAGICDOOM", 4 + dx, dy, 0);
 	text3("MAGICDOOM", 4, 0, 3);
 
+	render_battery();
+
 	/* progress bar while a button is held for power-off / flashing mode */
 	int hold = hold_l > hold_r ? hold_l : hold_r;
 	if (hold > MD_TICK_HZ / 2)
 		for (int x = 0; x < hold * MD_W / HOLD_TICKS; x++) put(hold_l ? x : MD_W - 1 - x, 10, 3);
+}
+
+static void render_menu(const uint8_t *items, int n)
+{
+	memset(md_px, 0, sizeof(md_px));
+	if (menu_hint)
+		text3c("HOLD RIGHT", 1, 2);
+	else
+		text3c(mi_label[items[menu_sel]], 1, 3);
+	/* one dot per entry along the bottom, the current one bright */
+	for (int i = 0; i < n; i++) {
+		int x = MD_W / 2 - (n * 3 - 2) / 2 + i * 3;
+		put(x, 9, i == menu_sel ? 3 : 1);
+		if (i == menu_sel) put(x, 8, 3);
+	}
+	if (menu_hold > MENU_HOLD_TICKS / 4)
+		for (int x = 0; x < menu_hold * MD_W / MENU_HOLD_TICKS; x++) put(MD_W - 1 - x, 10, 3);
+}
+
+/* full-screen battery: four big cells and the charge in percent */
+static void render_batt(void)
+{
+	char txt[5] = "--";
+	int cells = pw_charging ? (int)(tick_no / 8) % 5 : (pw_percent + 12) / 25;
+
+	memset(md_px, 0, sizeof(md_px));
+	for (int x = 3; x <= 21; x++) {
+		put(x, 2, 2);
+		put(x, 8, 2);
+	}
+	for (int y = 2; y <= 8; y++) {
+		put(3, y, 2);
+		put(21, y, 2);
+	}
+	for (int y = 4; y <= 6; y++) put(22, y, 2);
+	for (int c = 0; c < cells; c++)
+		for (int x = 5 + c * 4; x < 8 + c * 4; x++)
+			for (int y = 4; y <= 6; y++) put(x, y, 3);
+	if (pw_percent >= 0) {
+		int p = pw_percent, i = 0;
+		if (p >= 100) txt[i++] = '1';
+		if (p >= 10) txt[i++] = (char)('0' + p / 10 % 10);
+		txt[i++] = (char)('0' + p % 10);
+		txt[i++] = '%';
+		txt[i] = 0;
+	}
+	text3(txt, 26, 3, 3);
 }
 
 static void render_stats(const char *head)
@@ -1172,6 +1287,8 @@ static int tapped(uint8_t buttons)
 {
 	int was = tap_held;
 
+	if (!was) tap_btn = 0;
+	tap_btn |= buttons;
 	tap_held = buttons ? tap_held + 1 : 0;
 	return !buttons && was > 0 && was < MD_TICK_HZ;
 }
@@ -1186,7 +1303,8 @@ void md_tick(uint8_t buttons)
 	if (!rng_state) rng_state = 1;
 	last = buttons;
 
-	idle_ticks = real ? 0 : idle_ticks + 1;
+	if (real) demo_keep = 0;
+	idle_ticks = real || pw_charging || demo_keep ? 0 : idle_ticks + 1;
 	if (idle_ticks > IDLE_OFF_TICKS && !bot.loop) {
 		idle_ticks = 0;
 		request = MD_REQ_POWEROFF;
@@ -1209,6 +1327,29 @@ void md_tick(uint8_t buttons)
 	}
 	int tap = tapped(buttons);
 
+	/* the cable was just connected: show the charging screen, but never
+	 * in the middle of somebody's game */
+	if (pw_plugged) {
+		pw_plugged = 0;
+		if (bot.on || gstate == GS_TITLE || gstate == GS_MENU) {
+			if (bot.on || gstate == GS_TITLE) menu_resume = -1;
+			bot.on = 0;
+			batt_open();
+		}
+	}
+
+	/* in a game, holding one button for three seconds opens the menu */
+	if (gstate >= GS_INTRO && gstate <= GS_WIN && !bot.on &&
+	    (buttons == MD_BTN_L || buttons == MD_BTN_R)) {
+		if (++pause_hold >= HOLD_TICKS) {
+			pause_hold = 0;
+			swallow = 1;
+			menu_open(gstate);
+		}
+	} else {
+		pause_hold = 0;
+	}
+
 	switch (gstate) {
 	case GS_TITLE:
 		hold_l = buttons == MD_BTN_L ? hold_l + 1 : 0;
@@ -1221,15 +1362,11 @@ void md_tick(uint8_t buttons)
 			hold_r = 0;
 			request = MD_REQ_FLASH;
 		} else if (tap) {
-			new_game();
+			menu_open(-1);
 		} else if (buttons) {
 			title_idle = 0;
-		} else if (++title_idle >= (bot.loop ? 3 * MD_TICK_HZ : DEMO_AFTER_TICKS)) {
-			bot.seq = bot.walking = bot.stuck = 0;
-			bot.last_tx = bot.last_ty = -1;
-			bot.out = 0;
-			bot.on = 1;
-			new_game();
+		} else if (++title_idle >= (bot.loop || demo_keep ? 3 * MD_TICK_HZ : DEMO_AFTER_TICKS)) {
+			demo_start();
 		}
 		break;
 
@@ -1242,6 +1379,55 @@ void md_tick(uint8_t buttons)
 	case GS_PLAY:
 		update_play(buttons);
 		render_play();
+		if (pause_hold > HOLD_TICKS / 2) /* the menu is about to open */
+			for (int x = 0; x < pause_hold * MD_W / HOLD_TICKS; x++)
+				put(buttons == MD_BTN_L ? x : MD_W - 1 - x, 10, 3);
+		break;
+
+	case GS_MENU: {
+		const uint8_t *items = menu_resume >= 0 ? menu_pause : menu_main;
+		int n = menu_resume >= 0 ? (int)sizeof(menu_pause) : (int)sizeof(menu_main);
+		int item = items[menu_sel];
+
+		if (menu_hint) menu_hint--;
+		menu_idle = buttons || tap ? 0 : menu_idle + 1;
+		/* USB flashing needs the right button still held when the chip resets */
+		menu_hold = item == MI_FLASH && buttons == MD_BTN_R ? menu_hold + 1 : 0;
+		if (menu_hold >= MENU_HOLD_TICKS) {
+			menu_hold = 0;
+			swallow = 1;
+			request = MD_REQ_FLASH;
+		} else if (tap && tap_btn == MD_BTN_L) { /* left: next entry */
+			menu_sel = (menu_sel + 1) % n;
+			menu_hint = 0;
+		} else if (tap) { /* right: choose it */
+			switch (item) {
+			case MI_RESUME: gstate = menu_resume; break;
+			case MI_QUIT: demo_end(); break;
+			case MI_PLAY: new_game(); break;
+			case MI_DEMO:
+				demo_keep = 1;
+				demo_start();
+				break;
+			case MI_BATT: batt_open(); break;
+			case MI_FLASH: menu_hint = 2 * MD_TICK_HZ; break;
+			case MI_OFF: request = MD_REQ_POWEROFF; break;
+			}
+		} else if (menu_resume < 0 && menu_idle >= MENU_IDLE_TICKS) {
+			demo_end(); /* back to the title, which starts the demo */
+		}
+		if (gstate == GS_MENU) render_menu(items, n);
+		break;
+	}
+
+	case GS_BATT:
+		render_batt();
+		/* stays up while charging, except on a demo badge */
+		batt_ticks = buttons || (pw_charging && !bot.loop) ? 0 : batt_ticks + 1;
+		if (tap)
+			menu_open(menu_resume);
+		else if (menu_resume < 0 && batt_ticks >= MENU_IDLE_TICKS)
+			demo_end();
 		break;
 
 	case GS_DEAD:
@@ -1309,6 +1495,7 @@ int md_dbg_get(int what)
 	case 9: return bot.wins;
 	case 10: return bot.deaths;
 	case 11: return bot.on;
+	case 12: return idle_ticks;
 	}
 	return -1;
 }
@@ -1331,6 +1518,8 @@ void md_init(uint32_t seed)
 	request = MD_REQ_NONE;
 	msg_timer = 0;
 	title_idle = swallow = tap_held = 0;
+	menu_resume = -1;
+	pause_hold = pw_plugged = demo_keep = 0;
 	bot.on = 0;
 	memset(fire, 0, sizeof(fire));
 	memset(md_px, 0, sizeof(md_px));
