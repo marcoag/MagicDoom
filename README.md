@@ -7,7 +7,7 @@ USB data mode, no text animations, just the game and the two buttons.
 
 It started from the question "can this badge run Doom?". With 32 KB of RAM it
 cannot, so this is a new game written for the hardware instead, with its own
-maps, creatures and art. The whole image is about 37 KB.
+maps, creatures and art. The whole image is about 40 KB.
 
 MagicDoom is inspired by the original Doom (id Software, 1993), but it is not a
 port or a remake: no code, levels, characters, art or sound from Doom are used,
@@ -19,6 +19,20 @@ and the project is not affiliated with id Software or its owners.
 - Two weapons: a blaster and a scatter gun you find on the way
 - A demo mode where the game plays itself
 - A desktop simulator, so you can play and test without a badge
+
+## Screenshots
+
+These come from the desktop simulator, which draws the same 44×11 LEDs the
+badge has.
+
+| | |
+|---|---|
+| ![Title screen](docs/screenshots/title.png) | The title screen, with the battery in the top right corner |
+| ![A corridor in level 1](docs/screenshots/play.png) | Level 1: a grub in the corridor ahead, your blaster at the bottom |
+| ![A room in level 2](docs/screenshots/play-level2.png) | Level 2: nearer walls are brighter, farther ones dimmer |
+| ![Menu](docs/screenshots/menu.png) | The menu on PLAY, the first of five entries |
+| ![Menu in a game](docs/screenshots/menu-paused.png) | The menu opened during a game, on RESUME |
+| ![Battery screen](docs/screenshots/battery.png) | The battery screen at 75 percent |
 
 ## Controls
 
@@ -35,13 +49,33 @@ and the project is not affiliated with id Software or its owners.
 | Open the menu during a game | Hold one button for 3 seconds |
 
 Doors open when you walk up to them. The striped door is locked and needs the
-key. Walking into the blinking wall ends the level. The left edge of the
-display is your health, the right edge your ammo.
+key. Walking into the blinking wall ends the level.
+
+### The bars at the sides
+
+![A corridor in level 1](docs/screenshots/play.png)
+
+The outer columns of the display are gauges; the 3D view is everything in
+between.
+
+| Where | What it shows |
+|---|---|
+| Left edge, bright bar | Health. A full column is 100, and each LED is about 9 points. It blinks at 25 or less |
+| Right edge, dimmer bar | Ammo. A full column is 60 shots, and each LED is about 5. Below 4 it slowly refills by itself |
+| Columns next to both bars | Flash for a moment when you are hit |
+| Top LED next to the ammo bar | Lit while you carry the key |
+
+In the picture, health is full and ammo is at 20, the amount you start with.
+The bright shape at the bottom centre is your weapon.
 
 ### Menu
 
-The dots along the bottom show how many entries there are and which one you
-are on.
+![Menu](docs/screenshots/menu.png)
+
+The menu shows one entry at a time. The dots along the bottom show how many
+entries there are, and the taller, brighter one is where you are. Tap the left
+button to move to the next entry and the right button to choose it. After the
+last entry it starts again at the first.
 
 | Entry | What it does |
 |---|---|
