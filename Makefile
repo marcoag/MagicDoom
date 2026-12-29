@@ -49,6 +49,17 @@ MCU = -march=rv32imac -mabi=ilp32 -msmall-data-limit=8
 INC = -Isrc -I$(BM) -I$(WCH)/StdPeriphDriver/inc -I$(WCH)/RVMSIS
 CFLAGS = $(MCU) $(INC) -O2 -Wall -fdata-sections -ffunction-sections \
 	-Werror=implicit-function-declaration -DHW_KEY_COUNT=2 -DCLK_OSC32K=2 -MMD -MP
+# Wiring. The default is the 2-key USB-C badge with LED pin T on PB6 and KEY1
+# connecting to GND. Set these to 0 for the standard second-gen wiring.
+LED_T_PB6 ?= 1
+KEY1_ACTIVE_LOW ?= 1
+ifeq ($(LED_T_PB6), 1)
+CFLAGS += -DLED_T_PB6
+endif
+ifeq ($(KEY1_ACTIVE_LOW), 1)
+CFLAGS += -DKEY1_ACTIVE_LOW
+endif
+OBJTAG := -t$(LED_T_PB6)-k$(KEY1_ACTIVE_LOW)
 ifeq ($(SWAP_BUTTONS), 1)
 CFLAGS += -DMAGICDOOM_SWAP_BUTTONS
 OBJTAG := $(OBJTAG)-swap
@@ -77,17 +88,19 @@ $(OBJDIR)/%.o: %.S Makefile
 	@mkdir -p $(dir $@)
 	$(CC) -x assembler-with-cpp -c $(CFLAGS) $< -o $@
 
-$(BUILD)/$(TARGET).elf: $(OBJECTS) Link.ld
+# the .elf lives with its objects, and the .bin is always copied from the one
+# that matches the options given, so switching options cannot leave a stale image
+$(OBJDIR)/$(TARGET).elf: $(OBJECTS) Link.ld
 	$(CC) $(OBJECTS) $(LDFLAGS) -o $@
 	$(SZ) $@
 
-$(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
+$(BUILD)/$(TARGET).bin: $(OBJDIR)/$(TARGET).elf FORCE
 	$(CP) -O binary -S $< $@
 
 flash: $(BUILD)/$(TARGET).bin
 	wchisp flash $<
 
-.PHONY: all flash
+.PHONY: all flash FORCE
 -include $(OBJECTS:%.o=%.d)
 
 # ---- desktop simulator and checks ----

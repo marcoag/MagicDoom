@@ -6,7 +6,8 @@ badge. They are copied here unchanged so the repository builds on its own.
 ## `badgemagic/`
 
 From [fossasia/badgemagic-firmware](https://github.com/fossasia/badgemagic-firmware)
-at commit `30e941e`, Apache-2.0 (see [../LICENSE.md](../LICENSE.md)):
+at commit `30e941e` (`button.h`, `leddrv.c` and `power.c` at `9d387d7`),
+Apache-2.0 (see [../LICENSE.md](../LICENSE.md)):
 
 | File | Used for |
 |---|---|
